@@ -1,9 +1,13 @@
 const CONSULTATION_API='https://before-you-buy.amirzaee123.chatgpt.site/api/consultations';
+// NEXA first: the answer reaches «پاسخ‌های لینک‌ها» of the member whose NEXA code is in ?ref=.
+// While NEXA's switch is off (404), unreachable (network/timeout) or down (5xx), the form falls back to CONSULTATION_API.
+const NEXA_API='https://nexa-net.app/external-leads/forush';
+const NEXA_REF=/^NEXA-\d{4}(?:-\d{2}){5}-[2-9A-HJ-NP-Z]{8}$/i;
 const choices={2:[['result','نتیجهٔ موردنظر'],['quality','کیفیت محصول'],['price','قیمت مناسب']],3:[['try','اول امتحانش کنم'],['experience','تجربهٔ دیگران رو ببینم'],['difference','تفاوت‌ها رو بررسی کنم']]};
 const transcript=['تا حالا چیزی خریدی که همه می‌گفتن عالیه… ولی برای تو هیچ فرقی نکرد؟','چیزی که برای یکی فوق‌العاده‌ست، ممکنه چیزی نباشه که تو لازم داری.','وقتی می‌خوای یه محصول جدید بخری، کدوم برات مهم‌تره؟','برای این‌که بفهمی یه محصول به دردت می‌خوره، ترجیح می‌دی چطور بررسی کنی؟','اول نیازت، بعد بررسی محصول، آخرش هم تصمیم با خودت.','اگه هنوز مطمئن نیستی، روی «نیاز به مشاوره دارم» بزن.'];
 const $=id=>document.getElementById(id),film=$('film');
 let step=-1,ready=false,priority='',approach='',frame=0;
-let formOpen=false,formPromptPlaying=false,saving=false,saved=false,requestId='';
+let formOpen=false,formPromptPlaying=false,saving=false,saved=false,requestId='',requestKey='';
 const FORM_PROMPT_END=65.62;
 const speeds=[1.05,1.35,1.5,1],speedLabels=['۱٫۰۵×','۱٫۳۵×','۱٫۵×','۱×'];let speedIndex=0;
 film.playbackRate=speeds[speedIndex];
@@ -81,20 +85,45 @@ $('consult').addEventListener('click',async()=>{
  }else film.pause();
 });
 $('close-form').addEventListener('click',()=>{if(saving)return;film.pause();formPromptPlaying=false;formOpen=false;show('form-panel',false);show('controls');show('ending');$('consult').focus()});
+// the member's NEXA code from this page's own ?ref= (anything else is ignored)
+function nexaRef(){try{const r=(new URLSearchParams(location.search).get('ref')||'').trim();return NEXA_REF.test(r)?r:''}catch{return ''}}
+// {ok} · {fallback:true} when NEXA is off/unreachable/down · {error} = a Persian message (no fallback)
+async function sendNexa(body){
+ const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),12000);
+ try{
+  const response=await fetch(NEXA_API,{method:'POST',mode:'cors',credentials:'omit',headers:{'Content-Type':'application/json'},signal:abort.signal,body:JSON.stringify(body)});
+  if(response.status===404||response.status>=500)return{fallback:true};
+  const data=await response.json().catch(()=>({}));
+  if(response.ok)return data.ok?{ok:true}:{fallback:true};
+  if(data.error==='consent_required')return{error:'برای ثبت، تیک اجازهٔ تماس را بزن.'};
+  if(response.status===400||response.status===422)return{error:'نام و شماره موبایل را بررسی کن.'};
+  if(response.status===429)return{error:'چند بار پشت‌سرهم تلاش شد؛ چند دقیقهٔ دیگر دوباره امتحان کن.'};
+  if(response.status===409)return{error:'این درخواست همین حالا در حال ثبت است؛ چند لحظهٔ دیگر دوباره امتحان کن.'};
+  return{error:'ثبت انجام نشد؛ دوباره تلاش کن.'};
+ }catch{return{fallback:true}}
+ finally{clearTimeout(timeout)}
+}
 $('lead-form').addEventListener('submit',async event=>{
  event.preventDefault();if(saving||saved)return;
  show('error',false);saving=true;$('submit').disabled=true;$('close-form').disabled=true;$('submit').textContent='در حال ثبت…';
- const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),15000);
+ // same answers → same requestId (retries stay one request); changed answers → a new one
+ const key=JSON.stringify([$('name').value,$('phone').value,priority,approach]);if(requestKey&&key!==requestKey)requestId=crypto.randomUUID();requestKey=key;
+ let timeout=0;
  try{
+  const ref=nexaRef(),nexa=await sendNexa({...(ref?{referralCode:ref}:{}),name:$('name').value,phone:$('phone').value,priority,approach,consent:$('consent').checked,requestId,website:$('website').value});
+  if(nexa.error)throw new Error(nexa.error);
+  if(!nexa.ok){
+  const abort=new AbortController();timeout=setTimeout(()=>abort.abort(),15000);
   const response=await fetch(CONSULTATION_API,{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},signal:abort.signal,body:JSON.stringify({name:$('name').value,phone:$('phone').value,priority,approach,consent:$('consent').checked,requestId,website:$('website').value})});
   const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'ثبت انجام نشد؛ دوباره تلاش کن.');
+  }
   saved=true;show('form-body',false);show('success');show('close-form',false);$('done').focus();
  }catch(error){$('error').textContent=error instanceof TypeError||error.name==='AbortError'?'ارتباط برقرار نشد. اطلاعاتت در فرم مانده؛ دوباره تلاش کن.':error.message;show('error');}
  finally{clearTimeout(timeout);saving=false;$('submit').disabled=false;$('close-form').disabled=false;$('submit').textContent='ثبت درخواست مشاوره';}
 });
 function restart(){film.pause();film.currentTime=0;step=-1;ready=false;formPromptPlaying=false;priority='';approach='';show('intro');show('controls',false);show('caption',false);show('ending',false);show('question',false);show('hold',false);$('start').disabled=false;$('start').textContent='برای شروع کلیک کن'}
 $('restart').addEventListener('click',restart);
-$('done').addEventListener('click',()=>{formOpen=false;saved=false;requestId='';$('lead-form').reset();show('form-panel',false);show('form-body');show('success',false);show('close-form');restart()});
+$('done').addEventListener('click',()=>{formOpen=false;saved=false;requestId='';requestKey='';$('lead-form').reset();show('form-panel',false);show('form-body');show('success',false);show('close-form');restart()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!film.paused){film.pause();$('pause').textContent='▶';$('pause').setAttribute('aria-label','ادامهٔ پخش')}});
 film.addEventListener('playing',monitor);
 film.addEventListener('timeupdate',tick);
