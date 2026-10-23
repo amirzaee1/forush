@@ -2,7 +2,7 @@ const CONSULTATION_API='https://before-you-buy.amirzaee123.chatgpt.site/api/cons
 // NEXA first: the answer reaches «پاسخ‌های لینک‌ها» of the member whose NEXA code is in ?ref=.
 // While NEXA's switch is off (404), unreachable (network/timeout) or down (5xx), the form falls back to CONSULTATION_API.
 const NEXA_API='https://nexa-net.app/external-leads/forush';
-const NEXA_REF=/^NEXA-\d{4}(?:-\d{2}){5}-[2-9A-HJ-NP-Z]{8}$/i;
+const NEXA_REF=/^NEXA-\d{4}(?:-\d{2}){5}-[2-9A-HJ-NP-Z]{8}$/i,NEXA_LINK_REF=/^nxl-[A-Za-z0-9_-]{43}$/;
 const choices={2:[['result','نتیجهٔ موردنظر'],['quality','کیفیت محصول'],['price','قیمت مناسب']],3:[['try','اول امتحانش کنم'],['experience','تجربهٔ دیگران رو ببینم'],['difference','تفاوت‌ها رو بررسی کنم']]};
 const transcript=['تا حالا چیزی خریدی که همه می‌گفتن عالیه… ولی برای تو هیچ فرقی نکرد؟','چیزی که برای یکی فوق‌العاده‌ست، ممکنه چیزی نباشه که تو لازم داری.','وقتی می‌خوای یه محصول جدید بخری، کدوم برات مهم‌تره؟','برای این‌که بفهمی یه محصول به دردت می‌خوره، ترجیح می‌دی چطور بررسی کنی؟','اول نیازت، بعد بررسی محصول، آخرش هم تصمیم با خودت.','اگه هنوز مطمئن نیستی، روی «نیاز به مشاوره دارم» بزن.'];
 const $=id=>document.getElementById(id),film=$('film');
@@ -86,7 +86,7 @@ $('consult').addEventListener('click',async()=>{
 });
 $('close-form').addEventListener('click',()=>{if(saving)return;film.pause();formPromptPlaying=false;formOpen=false;show('form-panel',false);show('controls');show('ending');$('consult').focus()});
 // the member's NEXA code from this page's own ?ref= (anything else is ignored)
-function nexaRef(){try{const r=(new URLSearchParams(location.search).get('ref')||'').trim();return NEXA_REF.test(r)?r:''}catch{return ''}}
+function nexaRef(){try{const r=(new URLSearchParams(location.search).get('ref')||'').trim();return NEXA_REF.test(r)||NEXA_LINK_REF.test(r)?r:''}catch{return ''}}
 // {ok} · {fallback:true} when NEXA is off/unreachable/down · {error} = a Persian message (no fallback)
 async function sendNexa(body){
  const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),12000);
