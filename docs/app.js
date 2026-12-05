@@ -87,20 +87,20 @@ $('consult').addEventListener('click',async()=>{
 $('close-form').addEventListener('click',()=>{if(saving)return;film.pause();formPromptPlaying=false;formOpen=false;show('form-panel',false);show('controls');show('ending');$('consult').focus()});
 // the member's NEXA code from this page's own ?ref= (anything else is ignored)
 function nexaRef(){try{const r=(new URLSearchParams(location.search).get('ref')||'').trim();return NEXA_REF.test(r)||NEXA_LINK_REF.test(r)?r:''}catch{return ''}}
-// {ok} · {fallback:true} when NEXA is off/unreachable/down · {error} = a Persian message (no fallback)
+// {ok} · {error} = a Persian message. T203: NEXA is the only target (no fallback to another server).
 async function sendNexa(body){
  const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),12000);
  try{
   const response=await fetch(NEXA_API,{method:'POST',mode:'cors',credentials:'omit',headers:{'Content-Type':'application/json'},signal:abort.signal,body:JSON.stringify(body)});
-  if(response.status===404||response.status>=500)return{fallback:true};
+  if(response.status===404||response.status>=500)return{error:'ثبت انجام نشد؛ چند لحظه دیگه دوباره امتحان کن.'};
   const data=await response.json().catch(()=>({}));
-  if(response.ok)return data.ok?{ok:true}:{fallback:true};
+  if(response.ok)return data.ok?{ok:true}:{error:'ثبت انجام نشد؛ چند لحظه دیگه دوباره امتحان کن.'};
   if(data.error==='consent_required')return{error:'برای ثبت، تیک اجازهٔ تماس را بزن.'};
   if(response.status===400||response.status===422)return{error:'نام و شماره موبایل را بررسی کن.'};
   if(response.status===429)return{error:'چند بار پشت‌سرهم تلاش شد؛ چند دقیقهٔ دیگر دوباره امتحان کن.'};
   if(response.status===409)return{error:'این درخواست همین حالا در حال ثبت است؛ چند لحظهٔ دیگر دوباره امتحان کن.'};
   return{error:'ثبت انجام نشد؛ دوباره تلاش کن.'};
- }catch{return{fallback:true}}
+ }catch{return{error:'ارتباط برقرار نشد؛ اینترنتت رو چک کن و دوباره بزن.'}}
  finally{clearTimeout(timeout)}
 }
 $('lead-form').addEventListener('submit',async event=>{
@@ -110,7 +110,7 @@ $('lead-form').addEventListener('submit',async event=>{
  const key=JSON.stringify([$('name').value,$('phone').value,priority,approach]);if(requestKey&&key!==requestKey)requestId=crypto.randomUUID();requestKey=key;
  let timeout=0;
  try{
-  const ref=nexaRef(),nexa=await sendNexa({...(ref?{referralCode:ref}:{}),name:$('name').value,phone:$('phone').value,priority,approach,consent:$('consent').checked,requestId,website:$('website').value});
+  const ref=nexaRef(),nexa=await sendNexa({...(ref?{referralCode:ref}:{}),name:$('name').value,phone:$('phone').value,priority,approach,consent:true,summaries:trailSummaries(),requestId,website:$('website').value});
   if(nexa.error)throw new Error(nexa.error);
   if(!nexa.ok){
   const abort=new AbortController();timeout=setTimeout(()=>abort.abort(),15000);
@@ -128,3 +128,30 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&!film.paus
 film.addEventListener('playing',monitor);
 film.addEventListener('timeupdate',tick);
 film.addEventListener('ended',()=>{if(step===5)holdEnding()});
+
+// T203: every button the visitor taps before the form (labels only, never typed text) goes to NEXA with the answers
+const TRAIL = [];
+document.addEventListener('click', (e) => {
+  const el = e.target && e.target.closest ? e.target.closest('button, a, [role="button"]') : null;
+  if (!el || el.closest('form')) return;
+  const t0 = (el.getAttribute('aria-label') || el.textContent || '').normalize('NFKC').replace(/[<>\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim(); const t = [...t0].slice(0, 30).join('');
+  if (!t) return;
+  const last = TRAIL[TRAIL.length - 1];
+  if (last && last.t === t) last.n += 1; else TRAIL.push({ t, n: 1 });
+}, true);
+let trailSnap = null;
+// up to 4 summaries of ≤160 characters; taken once, so a retry sends the same body
+function trailSummaries() {
+  if (trailSnap) return trailSnap;
+  const parts = []; let cur = '';
+  for (const x of TRAIL) {
+    const w = x.n > 1 ? x.t + ' ×' + x.n : x.t;
+    const next = cur ? cur + '، ' + w : w;
+    if ([...next].length <= 160) { cur = next; continue; }
+    parts.push(cur); cur = w;
+    if (parts.length === 4) { cur = ''; break; }
+  }
+  if (cur) parts.push(cur);
+  trailSnap = parts.map((p, i) => ({ title: 'کلیک‌ها ' + '۱۲۳۴'[i], priority: p }));
+  return trailSnap;
+}
